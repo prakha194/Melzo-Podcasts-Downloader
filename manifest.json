@@ -1,0 +1,13 @@
+{
+  "id": "io.github.prakha194.spotifypodcasts",
+  "name": "Spotify Podcast Downloader",
+  "version": "1.0.0",
+  "author": "prakha194",
+  "description": "Downloads Spotify podcast episodes from their public RSS feeds. No Spotify login or DRM.",
+  "main": "main.js",
+  "actions": [
+    { "name": "download.source", "why": "Finds the public RSS audio file for a Spotify podcast episode" },
+    { "name": "network", "why": "Calls Spotify oEmbed, Apple's podcast index, and the RSS feed host",
+      "hosts": ["open.spotify.com", "itunes.apple.com", "*"] }
+  ]
+}
