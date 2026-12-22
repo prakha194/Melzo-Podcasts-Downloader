@@ -52,16 +52,13 @@ Hosts: `itunes.apple.com` and any host — a podcast feed can live anywhere, so 
 
 ## Backend
 
-`backend/` is the podcast server: FastAPI, yt-dlp with the bgutil POT provider, and JioSaavn.
+`backend/` is the podcast server: it resolves a Spotify episode to its audio and proxies it.
 
 ```
 backend/
-├── main.py           /health, /api/analyze, /api/spotify/episode, /api/jiosaavn/search,
-│                     /api/proxy (signed), /api/merge (ffmpeg)
-├── innertube.py      not used by main.py 1.2.0
-├── requirements.txt
-├── Dockerfile        Node 22 + bgutil, POT server on 127.0.0.1:4416, then uvicorn
-└── render.yaml       Docker build, health check /health
+├── main.py           /health, /api/spotify/episode, /api/proxy (signed)
+├── requirements.txt  fastapi, uvicorn, requests
+└── Dockerfile        python:3.12-slim, uvicorn on $PORT
 ```
 
 Run it locally:
@@ -73,8 +70,12 @@ pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-Deploy: Render → New → Web Service → this repo, **Root Directory** `backend`, **Dockerfile Path**
-`Dockerfile`. Environment: `TOKEN_SECRET` (generated), `PORT`, `YTDL_COOKIES_CONTENT` (cookie text).
+Deploy on Render: **New → Web Service**, Root Directory `backend`, Runtime **Docker**, health
+check `/health`.
+
+Environment: `TOKEN_SECRET` (signs the proxy tokens — set it, otherwise the code falls back to a
+development string) and `SPOTIFY_SP_DC` (the `sp_dc` cookie of a logged-in Spotify session; the
+episode route needs it).
 
 ## Files
 
