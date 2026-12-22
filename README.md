@@ -48,27 +48,26 @@ Render service, and it must match `BACKEND_URL` in `main.js`.
 ## Backend
 
 `backend/` is the podcast server: it resolves a Spotify episode to its audio and proxies it.
+No Docker — it runs on Render's Python runtime.
 
 ```
 backend/
-├── main.py           /health, /api/spotify/episode, /api/proxy (signed)
-├── requirements.txt  fastapi, uvicorn, requests
-└── Dockerfile        python:3.12-slim, uvicorn on $PORT
+├── main.py           /health, /api/spotify/episode, /api/spotify/resolve, /api/proxy (signed),
+│                     /api/debug
+└── requirements.txt  fastapi, uvicorn, requests
 ```
 
-Run it locally:
+Render → **New → Web Service** → this repo, with:
 
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 8000
-```
+| Setting | Value |
+|---|---|
+| Root Directory | `backend` |
+| Runtime | Python 3 |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `uvicorn main:app --host 0.0.0.0 --port $PORT` |
+| Health Check Path | `/health` |
 
-Deploy on Render: **New → Web Service**, Root Directory `backend`, Runtime **Docker**, health
-check `/health`.
-
-Environment: `TOKEN_SECRET` (signs the proxy tokens — set it, otherwise the code falls back to a
+Environment: `TOKEN_SECRET` (signs the proxy tokens — set it, or the code falls back to a
 development string) and `SPOTIFY_SP_DC` (the `sp_dc` cookie of a logged-in Spotify session; the
 episode route needs it).
 
