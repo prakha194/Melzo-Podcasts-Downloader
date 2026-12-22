@@ -1,17 +1,28 @@
 {
-  "id": "io.github.prakha194.spotifypodcasts",
-  "name": "Spotify Podcast Downloader (RSS)",
-  "version": "1.0.1",
-  "versionCode": 2,
+  "id": "io.github.prakha194.melzopodcasts",
+  "name": "Spotify Exclusive Podcasts",
+  "version": "1.2.0",
+  "versionCode": 3,
+  "apiVersion": 1,
   "author": "prakha194",
-  "description": "Downloads Spotify podcast episodes from the podcast's own public RSS feed. No Spotify login, no DRM.",
+  "description": "Downloads and plays Spotify-exclusive podcast episodes via your Render backend.",
   "homepage": "https://github.com/prakha194/Melzo-Podcasts-Downloader",
   "category": "tools",
-  "tags": ["podcasts", "rss", "downloads", "spotify", "melzo"],
-  "changelog": "First release: an episode is matched to its podcast's RSS feed and the audio enclosure is downloaded.",
+  "tags": ["spotify", "podcast", "download"],
+  "changelog": "Exclusive episodes now resolve through the backend, which needs SPOTIFY_SP_DC.",
   "actions": [
-    { "name": "download.source", "why": "Finds the public RSS audio file for a Spotify podcast episode" },
-    { "name": "network", "why": "Asks Apple's podcast index and the feed host for the episode's audio",
-      "hosts": ["itunes.apple.com", "*"] }
+    {
+      "name": "download.source",
+      "why": "Fetches exclusive podcast audio from your Render backend"
+    },
+    {
+      "name": "audio.source",
+      "why": "Plays exclusive podcast audio in Melzo player"
+    },
+    {
+      "name": "network",
+      "why": "Connects to your Render backend",
+      "hosts": ["melzo-podcasts-downloader.onrender.com"]
+    }
   ]
 }

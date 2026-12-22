@@ -20,35 +20,30 @@
 
 ## How it works
 
-1. **Title** — the episode title Melzo already passes in (`track.title`). The Spotify embed
-   page is tried first as a bonus, but Melzo refuses every `spotify.com` host, so that call is
-   wrapped and simply skipped when it cannot answer.
-2. **Feed** — the title is looked up in Apple's podcast index
-   (`itunes.apple.com/search?media=podcast&entity=podcastEpisode`), which returns the show's
-   `feedUrl`.
-3. **Enclosure** — the feed is parsed for the item whose title matches, and its `<enclosure>`
-   is returned as the download: `m4a` when the file is `.m4a` or `audio/mp4`, `mp3` otherwise.
-   Video enclosures are skipped.
+The extension does no matching of its own: it hands the episode to the backend and plays or
+downloads what comes back.
 
-Melzo then downloads that file itself, checks it and keeps it offline.
+1. **Episode id** — read from `track.uri` (`spotify:episode:<22 chars>`), `track.id`, or an
+   `open.spotify.com/episode/…` URL.
+2. **Backend** — `GET https://melzo-podcasts-downloader.onrender.com/api/spotify/episode?id=…`
+   returns the episode's title, artist, duration, `qualities` and `files`. Those are signed
+   `/api/proxy` links, so the audio is fetched through the backend.
+3. **Playback** — the `audio-source` hook answers with the first quality and announces
+   `codec: aac`, `expiresInMs: 600000`.
+4. **Download** — the `download-source` hook returns the backend's files, `m4a` or `mp3`.
+5. **Status** — `GET /health` every few minutes; a backend that is down marks the extension
+   inactive instead of failing each song.
 
 ## Permissions
 
 | Action | Why |
 |---|---|
-| Provide downloads (**critical**) | Finds the public RSS audio file for a Spotify podcast episode |
-| Use the internet | Asks Apple's podcast index and the feed host for the episode's audio |
+| Play audio from elsewhere (**critical**) | Plays exclusive podcast audio in Melzo player |
+| Provide downloads (**critical**) | Fetches exclusive podcast audio from your Render backend |
+| Use the internet | Connects to your Render backend |
 
-Hosts: `itunes.apple.com` and any host — a podcast feed can live anywhere, so `*` is needed.
-
-## Limits worth knowing
-
-- **Spotify's own pages cannot be read.** Melzo refuses `spotify.com` and its subdomains
-  whatever the manifest asks, so the extension works from the feed, not from Spotify.
-- **Matching is by title.** An episode whose feed title differs from the one Melzo shows falls
-  back to the first audio enclosure of the matched feed.
-- **Episodes only.** A `spotify:track:` uri returns nothing, by design.
-- **The show's feed must be in Apple's index.** A private or unlisted feed is not found.
+Hosts: `melzo-podcasts-downloader.onrender.com` — that has to be the exact hostname of your
+Render service, and it must match `BACKEND_URL` in `main.js`.
 
 ## Backend
 

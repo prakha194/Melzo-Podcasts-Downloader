@@ -1,151 +1,174 @@
-// Spotify podcast episodes from their public RSS feeds.
-// No Spotify login, no DRM: the episode is matched to the podcast's own feed, and the
-// audio enclosure from that feed is what Melzo downloads.
-//
-// The Spotify pages are only a best-effort source for the episode title: Melzo refuses
-// every spotify.com host whatever the manifest says, so those calls are wrapped and the
-// title Melzo already passes in `track.title` is used when they cannot answer.
+'use strict';
 
-myspoti.provide('download-source', function (track) {
-  if (!track || !track.uri) return null;
+var BACKEND_URL = 'https://melzo-podcasts-downloader.onrender.com';
 
-  var uri = String(track.uri);
-  var episodeId = null;
-  var showId = null;
+function hasFeature(name) {
+  return !!(myspoti.features && myspoti.features.indexOf(name) >= 0);
+}
 
-  if (uri.indexOf('spotify:episode:') === 0) {
-    episodeId = uri.split(':')[2];
-  } else if (uri.indexOf('spotify:show:') === 0) {
-    showId = uri.split(':')[2];
-  } else if (uri.indexOf('open.spotify.com/episode/') !== -1) {
-    episodeId = uri.split('/episode/')[1].split('?')[0];
-  } else if (uri.indexOf('open.spotify.com/show/') !== -1) {
-    showId = uri.split('/show/')[1].split('?')[0];
-  }
+function outcome(name, detail) {
+  if (!hasFeature('results')) return null;
+  var out = { outcome: name };
+  if (detail) out.detail = String(detail).slice(0, 120);
+  return out;
+}
 
-  if (!episodeId && !showId) return null;
+function extractEpisodeId(track) {
+  if (!track) return null;
 
-  // 1. Title, best effort (see the note at the top of the file)
-  var title = null;
+  var candidates = [];
+  if (track.uri) candidates.push(String(track.uri));
+  if (track.id) candidates.push(String(track.id));
+  if (track.url) candidates.push(String(track.url));
 
-  if (episodeId) {
-    try {
-      var r = myspoti.http.get('https://open.spotify.com/embed/episode/' + episodeId, {
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-        timeout: 6000
-      });
-      if (r.ok && r.body) {
-        var m = r.body.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
-             || r.body.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
-        if (m && m[1]) {
-          title = m[1].replace(/\s*\|\s*Spotify.*$/i, '').trim();
-        }
-        if (!title) {
-          var nm = r.body.match(/<script[^>]+id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
-          if (nm) {
-            var jm = nm[1].match(/"name"\s*:\s*"([^"]+)"/);
-            if (jm) title = jm[1];
-          }
-        }
-      }
-    } catch (e) {}
-  }
+  for (var i = 0; i < candidates.length; i++) {
+    var s = candidates[i];
 
-  if (!title && showId) {
-    try {
-      var r2 = myspoti.http.get('https://open.spotify.com/embed/show/' + showId, {
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-        timeout: 6000
-      });
-      if (r2.ok && r2.body) {
-        var m2 = r2.body.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
-        if (m2) title = m2[1].trim();
-      }
-    } catch (e2) {}
-  }
+    var m = s.match(/spotify:episode:([A-Za-z0-9]{22})/);
+    if (m) return m[1];
 
-  // What Melzo already knows is the reliable source.
-  if (!title && track.title) title = track.title;
-  if (!title) return null;
+    m = s.match(/\/episode\/([A-Za-z0-9]{22})/);
+    if (m) return m[1];
 
-  // 2. Apple's podcast index: episode title -> feed
-  var itRes;
-  try {
-    itRes = myspoti.http.get(
-      'https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=5&term=' +
-        encodeURIComponent(title),
-      { timeout: 6000 }
-    );
-  } catch (e3) {
-    return null;
-  }
-  if (!itRes || !itRes.ok) return null;
-  var results = (itRes.json().results) || [];
-
-  for (var i = 0; i < results.length; i++) {
-    var item = results[i];
-    if (!item.feedUrl) continue;
-
-    // 3. The feed itself: find the enclosure for this episode
-    var feed;
-    try {
-      feed = myspoti.http.get(item.feedUrl, { timeout: 8000 });
-    } catch (e4) {
-      continue;
-    }
-    if (!feed || !feed.ok || !feed.body) continue;
-
-    var audio = findEnclosure(feed.body, title, track.durationMs);
-    if (!audio) continue;
-
-    return {
-      files: [{
-        url: audio.url,
-        format: audio.format || 'mp3',
-        provider: 'RSS Feed',
-        headers: { 'User-Agent': 'Myspoti-Extension/1' }
-      }]
-    };
+    if (/^[A-Za-z0-9]{22}$/.test(s)) return s;
   }
 
   return null;
-});
+}
 
-function findEnclosure(xml, title, durationMs) {
-  var items = xml.split(/<item[\s>]/i).slice(1);
-  var want = norm(title);
-  var fallback = null;
+function resolveEpisode(track, timeoutMs) {
+  var epId = extractEpisodeId(track);
+  if (!epId) return { error: 'not-episode' };
 
-  for (var i = 0; i < items.length; i++) {
-    var block = items[i];
-    var tMatch = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    var t = tMatch ? stripTags(tMatch[1]) : '';
+  try {
+    var r = myspoti.http.get(
+      BACKEND_URL + '/api/spotify/episode?id=' + encodeURIComponent(epId),
+      { timeout: timeoutMs || 14000 }
+    );
 
-    var encMatch = block.match(/<enclosure[^>]*url=["']([^"']+)["'][^>]*>/i);
-    if (!encMatch) continue;
+    if (!r.ok) {
+      if (r.status === 401) {
+        return { error: 'sign-in', detail: 'Update SPOTIFY_SP_DC in Render Environment' };
+      }
+      if (r.status === 429) {
+        return { error: 'rate-limited', detail: 'Spotify rate limit reached' };
+      }
+      if (r.status >= 500) {
+        return { error: 'server-down', detail: 'Render backend returned ' + r.status };
+      }
+      var body = null;
+      try { body = r.json(); } catch (e) {}
+      return { error: 'http', detail: (body && body.detail) || ('HTTP ' + r.status) };
+    }
 
-    var url = encMatch[1];
-    var typeMatch = block.match(/<enclosure[^>]*type=["']([^"']+)["'][^>]*>/i);
-    var type = typeMatch ? typeMatch[1].toLowerCase() : '';
+    var data = r.json();
+    if (!data) return { error: 'bad-json' };
+    return { data: data };
+  } catch (e) {
+    return { error: 'network', detail: String(e) };
+  }
+}
 
-    // Video enclosures are not what a podcast download is.
-    if (type && type.indexOf('audio') === -1 && type.indexOf('octet-stream') === -1) continue;
+function pickMime(format) {
+  if (format === 'm4a') return 'audio/mp4';
+  if (format === 'mp3') return 'audio/mpeg';
+  return 'audio/mpeg';
+}
 
-    var fmt = 'mp3';
-    if (type.indexOf('mp4') !== -1 || /\.m4a(\?|$)/i.test(url)) fmt = 'm4a';
+// ------------------------------------------------------------
+// Download hook
+// ------------------------------------------------------------
+myspoti.provide('download-source', function (track) {
+  var res = resolveEpisode(track, 28000);
 
-    if (norm(t) === want) return { url: url, format: fmt };
-    if (!fallback) fallback = { url: url, format: fmt };
+  if (res.error) {
+    if (res.error === 'not-episode') return null;
+    if (res.error === 'sign-in') return outcome('sign-in', res.detail);
+    if (res.error === 'rate-limited') return outcome('rate-limited', res.detail);
+    if (res.error === 'server-down') return outcome('server-down', res.detail);
+    if (res.error === 'network') return outcome('network', res.detail);
+    return null;
   }
 
-  return fallback;
-}
+  var data = res.data;
+  if (!data || !data.files || !data.files.length) return null;
 
-function norm(s) {
-  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-}
+  var files = [];
+  for (var i = 0; i < data.files.length; i++) {
+    var f = data.files[i];
+    if (!f || !f.url) continue;
 
-function stripTags(s) {
-  return String(s || '').replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&').replace(/&#039;/g, "'").replace(/&quot;/g, '"');
-}
+    var fmt = String(f.format || 'm4a').toLowerCase();
+    if (fmt !== 'm4a' && fmt !== 'mp3') fmt = 'm4a';
+
+    var entry = {
+      url: f.url,
+      format: fmt,
+      provider: f.provider || 'Spotify Exclusive'
+    };
+    if (f.bitrate) entry.bitrate = f.bitrate;
+    files.push(entry);
+  }
+
+  if (!files.length) return null;
+  return { files: files };
+});
+
+// ------------------------------------------------------------
+// Audio playback hook
+// ------------------------------------------------------------
+myspoti.provide('audio-source', function (track) {
+  var res = resolveEpisode(track, 14000);
+
+  if (res.error) {
+    if (res.error === 'not-episode') return null;
+    if (res.error === 'sign-in') return outcome('sign-in', res.detail);
+    if (res.error === 'rate-limited') return outcome('rate-limited', res.detail);
+    if (res.error === 'server-down') return outcome('server-down', res.detail);
+    if (res.error === 'network') return outcome('network', res.detail);
+    return null;
+  }
+
+  var data = res.data;
+  if (!data) return null;
+
+  var q = null;
+  if (data.qualities && data.qualities.length) {
+    q = data.qualities[0];
+  } else if (data.files && data.files.length) {
+    q = data.files[0];
+  }
+
+  if (!q) return null;
+
+  var streamUrl = q.stream_url || q.url;
+  if (!streamUrl) return null;
+
+  var fmt = String(q.format || 'm4a').toLowerCase();
+  if (fmt !== 'm4a' && fmt !== 'mp3') fmt = 'm4a';
+
+  var answer = {
+    url: streamUrl,
+    mimeType: pickMime(fmt),
+    codec: fmt === 'm4a' ? 'aac' : 'mp3',
+    expiresInMs: 600000,
+    source: 'Spotify · ' + (q.label || fmt.toUpperCase())
+  };
+
+  if (data.duration) answer.durationMs = data.duration * 1000;
+
+  return answer;
+});
+
+// ------------------------------------------------------------
+// Status probe
+// ------------------------------------------------------------
+myspoti.provide('status', function () {
+  try {
+    var r = myspoti.http.get(BACKEND_URL + '/health', { timeout: 4000 });
+    if (r.status === 200) return { live: true };
+    return { live: false, detail: 'Backend status ' + r.status };
+  } catch (e) {
+    return { live: false, detail: 'Backend unreachable' };
+  }
+});
