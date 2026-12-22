@@ -50,12 +50,39 @@ Hosts: `itunes.apple.com` and any host — a podcast feed can live anywhere, so 
 - **Episodes only.** A `spotify:track:` uri returns nothing, by design.
 - **The show's feed must be in Apple's index.** A private or unlisted feed is not found.
 
+## Backend
+
+`backend/` is the podcast server: FastAPI, yt-dlp with the bgutil POT provider, and JioSaavn.
+
+```
+backend/
+├── main.py           /health, /api/analyze, /api/spotify/episode, /api/jiosaavn/search,
+│                     /api/proxy (signed), /api/merge (ffmpeg)
+├── innertube.py      not used by main.py 1.2.0
+├── requirements.txt
+├── Dockerfile        Node 22 + bgutil, POT server on 127.0.0.1:4416, then uvicorn
+└── render.yaml       Docker build, health check /health
+```
+
+Run it locally:
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+Deploy: Render → New → Web Service → this repo, **Root Directory** `backend`, **Dockerfile Path**
+`Dockerfile`. Environment: `TOKEN_SECRET` (generated), `PORT`, `YTDL_COOKIES_CONTENT` (cookie text).
+
 ## Files
 
 ```
 manifest.json   id, name, version, actions, hosts
 main.js         the download-source hook
 icon.png        256 × 256
+backend/        the server above
 ```
 
 ## Licence

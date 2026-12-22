@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: melzo-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: TOKEN_SECRET
+        generateValue: true
+      - key: PORT
+        value: 8000
