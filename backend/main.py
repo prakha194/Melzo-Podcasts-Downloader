@@ -10,16 +10,17 @@ import time
 import traceback
 
 import requests
+from curl_cffi import requests as cffi_requests
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 SECRET = os.getenv("TOKEN_SECRET", "melzo-default-secret").encode()
 TOKEN_TTL = 6 * 3600
 
 SPOTIFY_SP_DC = os.getenv("SPOTIFY_SP_DC", "").strip()
-SPOTIFY_PROXY = os.getenv("SPOTIFY_PROXY", "").strip()  # optional: http://user:pass@host:port
+SPOTIFY_PROXY = os.getenv("SPOTIFY_PROXY", "").strip()
 SPOTIFY_B62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 BROWSER_UA = (
@@ -32,14 +33,12 @@ GENERIC_UA = (
     "Chrome/134.0.0.0 Safari/537.36"
 )
 
-# Latest working TOTP secrets (newest first)
 TOTP_SECRETS = (
     (61, ',7/*F("rLJ2oxaKL^f+E1xvP@N'),
     (60, 'OmE{ZA.J^":0FG\\\\Uz?[@WW'),
     (59, "{iOFn;4}<1PFYKPV?5{%u14]M>/V0hDH"),
 )
 
-# In-memory token cache
 _token_cache = {"token": None, "exp": 0}
 
 app = FastAPI(title="Melzo Podcasts Backend", version=VERSION)
@@ -179,9 +178,10 @@ def spotify_server_time(sp_dc: str) -> int:
         "App-Platform": "WebPlayer",
         "Cookie": f"sp_dc={sp_dc}",
     }
-    r = requests.get(
+    r = cffi_requests.get(
         "https://open.spotify.com/api/server-time",
         headers=headers,
+        impersonate="chrome",
         proxies=proxy_map(),
         timeout=12,
     )
@@ -227,10 +227,11 @@ def spotify_access_token(force: bool = False) -> str:
         }
 
         try:
-            r = requests.get(
+            r = cffi_requests.get(
                 "https://open.spotify.com/api/token",
                 params=params,
                 headers=headers,
+                impersonate="chrome",
                 proxies=proxy_map(),
                 timeout=15,
             )
@@ -246,7 +247,7 @@ def spotify_access_token(force: bool = False) -> str:
                     _token_cache["token"] = token
                     _token_cache["exp"] = now + 600
                     return token
-                last_err = "anonymous token returned (sp_dc rejected or IP flagged)"
+                last_err = "anonymous token returned (sp_dc rejected or IP/TLS flagged)"
             except Exception as e:
                 last_err = f"bad JSON: {e}"
         else:
@@ -262,7 +263,7 @@ def spotify_episode_metadata(gid: str, token: str) -> dict:
     last_err = None
     for market in ("from_token", "IN", "US"):
         try:
-            r = requests.get(
+            r = cffi_requests.get(
                 f"https://spclient.wg.spotify.com/metadata/4/episode/{gid}?market={market}",
                 headers={
                     "Authorization": f"Bearer {token}",
@@ -270,6 +271,7 @@ def spotify_episode_metadata(gid: str, token: str) -> dict:
                     "User-Agent": GENERIC_UA,
                     "Accept": "application/json",
                 },
+                impersonate="chrome",
                 proxies=proxy_map(),
                 timeout=15,
             )
@@ -297,7 +299,7 @@ def spotify_storage_resolve(file_id_hex: str, token: str, country: str = "IN"):
     ]
     for url in urls:
         try:
-            r = requests.get(
+            r = cffi_requests.get(
                 url,
                 headers={
                     "Authorization": f"Bearer {token}",
@@ -305,6 +307,7 @@ def spotify_storage_resolve(file_id_hex: str, token: str, country: str = "IN"):
                     "User-Agent": GENERIC_UA,
                     "Accept": "application/json",
                 },
+                impersonate="chrome",
                 proxies=proxy_map(),
                 timeout=15,
             )
@@ -455,7 +458,7 @@ def api_spotify_resolve(request: Request, url: str = Query(..., min_length=1)):
     if ep_id:
         base = str(request.base_url).rstrip("/")
         return resolve_episode(ep_id, base, include_debug=True)
-    raise HTTPException(400, "Provide a Spotify episode URL (show/search support coming soon)")
+    raise HTTPException(400, "Provide a Spotify episode URL")
 
 
 @app.get("/api/debug")
