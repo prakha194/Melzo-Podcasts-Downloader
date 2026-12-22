@@ -1,13 +1,17 @@
 {
   "id": "io.github.prakha194.spotifypodcasts",
-  "name": "Spotify Podcast Downloader",
-  "version": "1.0.0",
+  "name": "Spotify Podcast Downloader (RSS)",
+  "version": "1.0.1",
+  "versionCode": 2,
   "author": "prakha194",
-  "description": "Downloads Spotify podcast episodes from their public RSS feeds. No Spotify login or DRM.",
-  "main": "main.js",
+  "description": "Downloads Spotify podcast episodes from the podcast's own public RSS feed. No Spotify login, no DRM.",
+  "homepage": "https://github.com/prakha194/Melzo-Podcasts-Downloader",
+  "category": "tools",
+  "tags": ["podcasts", "rss", "downloads", "spotify", "melzo"],
+  "changelog": "First release: an episode is matched to its podcast's RSS feed and the audio enclosure is downloaded.",
   "actions": [
     { "name": "download.source", "why": "Finds the public RSS audio file for a Spotify podcast episode" },
-    { "name": "network", "why": "Calls Spotify oEmbed, Apple's podcast index, and the RSS feed host",
-      "hosts": ["open.spotify.com", "itunes.apple.com", "*"] }
+    { "name": "network", "why": "Asks Apple's podcast index and the feed host for the episode's audio",
+      "hosts": ["itunes.apple.com", "*"] }
   ]
 }
