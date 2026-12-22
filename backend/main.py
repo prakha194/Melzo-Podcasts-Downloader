@@ -65,10 +65,18 @@ def generate_totp(secret: str, timestamp_s: int) -> str:
 
 
 def spotify_server_time() -> int:
-    """Fetch Spotify's server timestamp."""
+    """Fetch Spotify's server timestamp (needs sp_dc cookie)."""
+    sp_dc = os.getenv("SPOTIFY_SP_DC", "").strip()
+    headers = {
+        "User-Agent": UA,
+        "Accept": "application/json",
+    }
+    if sp_dc:
+        headers["Cookie"] = f"sp_dc={sp_dc}"
+
     r = requests.get(
         "https://open.spotify.com/api/server-time",
-        headers={"User-Agent": UA, "Accept": "application/json"},
+        headers=headers,
         timeout=10,
     )
     if r.status_code != 200:
@@ -78,7 +86,15 @@ def spotify_server_time() -> int:
 
 
 def spotify_access_token() -> str:
-    """Get anonymous Spotify access token via TOTP."""
+    """Get non-anonymous Spotify access token via TOTP + sp_dc cookie."""
+    sp_dc = os.getenv("SPOTIFY_SP_DC", "").strip()
+    if not sp_dc:
+        raise HTTPException(
+            401,
+            "SPOTIFY_SP_DC is not set in Render Environment. "
+            "Exclusive podcasts need a logged-in sp_dc cookie."
+        )
+
     server_ts = spotify_server_time()
     now_ts = int(time.time())
 
@@ -94,8 +110,6 @@ def spotify_access_token() -> str:
             "totp": totp_now,
             "totpServer": totp_server,
             "totpVer": str(version),
-            "sTime": str(server_ts),
-            "cTime": str(now_ts),
         }
 
         try:
@@ -106,6 +120,7 @@ def spotify_access_token() -> str:
                     "User-Agent": UA,
                     "Accept": "application/json",
                     "Referer": "https://open.spotify.com/",
+                    "Cookie": f"sp_dc={sp_dc}",
                 },
                 timeout=15,
             )
@@ -119,7 +134,7 @@ def spotify_access_token() -> str:
                 token = data.get("accessToken")
                 if token and not data.get("isAnonymous"):
                     return token
-                last_err = "anonymous token returned"
+                last_err = "anonymous token returned (sp_dc rejected or expired)"
             except Exception as e:
                 last_err = f"bad JSON: {e}"
         else:
